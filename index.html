@@ -1,0 +1,874 @@
+<!DOCTYPE html>
+<html lang="bn" class="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ডিজিটাল পাঠ রিডার</title>
+<script src="https://cdn.tailwindcss.com?plugins=typography"></script>
+<script>tailwind.config = { darkMode: 'class' }</script>
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/lucide@latest"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<style>
+* { font-family: 'Hind Siliguri', sans-serif; }
+body { margin:0; height:100vh; overflow:hidden; display:flex; flex-direction:column; background:#f8fafc; }
+.dark body { background:#0f172a; }
+
+/* ── CSS Variables ── */
+:root {
+    --reader-font-size: 1rem;
+    --reader-line-height: 1.8;
+    --accent: #4f46e5;
+}
+
+/* ── Scrollbar ── */
+::-webkit-scrollbar { width:5px; }
+::-webkit-scrollbar-track { background:transparent; }
+::-webkit-scrollbar-thumb { background:#cbd5e1; border-radius:3px; }
+.dark ::-webkit-scrollbar-thumb { background:#334155; }
+
+/* ── Prose overrides ── */
+.prose img { margin:1rem auto; border-radius:.5rem; }
+.prose a { color:#4f46e5; text-decoration:none; }
+.prose a:hover { text-decoration:underline; }
+.prose table { width:100%; border-collapse:collapse; margin:1rem 0; }
+.prose th, .prose td { border:1px solid #e5e7eb; padding:.5rem; text-align:left; }
+.dark .prose th, .dark .prose td { border-color:#374151; }
+.prose th { background:#f9fafb; font-weight:600; }
+.dark .prose th { background:#1f2937; }
+.prose blockquote { border-left:4px solid #e5e7eb; padding-left:1rem; color:#6b7280; font-style:italic; }
+.dark .prose blockquote { border-color:#374151; color:#9ca3af; }
+
+/* ── Image layouts ── */
+.prose .float-right { float:right; margin-left:1.5rem; margin-bottom:.5rem; clear:right; }
+.prose .float-left  { float:left;  margin-right:1.5rem; margin-bottom:.5rem; clear:left; }
+.prose figure { margin:0; }
+.prose figcaption { text-align:center; font-size:.875rem; color:#6b7280; margin-top:.5rem; }
+.dark .prose figcaption { color:#9ca3af; }
+.prose .float-right img, .prose .float-left img, .prose .grid img { margin:0 !important; }
+.prose figure img { margin:0 auto !important; display:block; }
+
+/* ── Scroll view ── */
+#reader-scroll-view { display:flex; flex-direction:column; }
+
+/* ── Book mode wrapper ── */
+#book-mode-wrapper {
+    display:none;
+    position:absolute;
+    top:0; left:0; right:0; bottom:0;
+    flex-direction:column;
+    background:#ede8df;
+    overflow:hidden;
+    z-index:10;
+}
+.dark #book-mode-wrapper { background:#17120c; }
+#book-mode-wrapper.active { display:flex; }
+
+/* ── Book spread ── */
+#book-spread {
+    flex:1; display:flex; overflow:hidden; position:relative;
+    padding:1rem 1.25rem; gap:0; align-items:stretch; min-height:0;
+}
+#book-spread::after {
+    content:''; position:absolute;
+    left:50%; top:1rem; bottom:1rem; width:3px;
+    transform:translateX(-50%);
+    background:linear-gradient(to right, rgba(0,0,0,0.18), rgba(0,0,0,0.06) 40%, rgba(0,0,0,0.06) 60%, rgba(0,0,0,0.18));
+    box-shadow:0 0 14px 3px rgba(0,0,0,0.13);
+    pointer-events:none; z-index:5; border-radius:2px;
+}
+
+/* ── Book pages ── */
+.book-page {
+    flex:1; background:#fffef8; display:flex; flex-direction:column;
+    overflow:hidden; position:relative;
+    box-shadow:2px 3px 16px rgba(0,0,0,0.13),-1px 0 6px rgba(0,0,0,0.04);
+}
+.book-page.left-page  { border-radius:3px 0 0 3px; margin-right:1.5px; }
+.book-page.right-page { border-radius:0 3px 3px 0; margin-left:1.5px; }
+.dark .book-page { background:#1d1810; box-shadow:2px 3px 18px rgba(0,0,0,0.4); }
+
+.book-page-content-area {
+    flex:1; overflow:hidden;
+    padding:2.2rem 2.6rem 0.5rem; min-height:0;
+}
+.book-page-content-area .prose {
+    font-size:var(--reader-font-size,1rem);
+    line-height:var(--reader-line-height,1.8);
+}
+.book-page-num {
+    flex-shrink:0; height:2rem;
+    display:flex; align-items:center; justify-content:center;
+    font-size:.72rem; color:#9ca3af; letter-spacing:.05em;
+    border-top:1px solid rgba(0,0,0,0.06); background:inherit;
+}
+.dark .book-page-num { color:#6b7280; border-top-color:rgba(255,255,255,0.05); }
+
+/* ── Book nav bar ── */
+#book-nav-bar {
+    flex-shrink:0; display:flex; align-items:center; justify-content:space-between;
+    padding:.5rem 1.25rem; background:#ede8df; border-top:1px solid rgba(0,0,0,0.08);
+}
+.dark #book-nav-bar { background:#17120c; border-top-color:rgba(255,255,255,0.05); }
+
+/* ── Mobile: একটি পাতা ── */
+@media (max-width:640px) {
+    #book-spread { padding:.5rem; }
+    #book-spread::after { display:none; }
+    .book-page.right-page { display:none; }
+    .book-page.left-page  { border-radius:4px; margin-right:0; flex:1; }
+    .book-page-content-area { padding:1.4rem 1.2rem 0.5rem; }
+}
+
+/* ── Toolbar ── */
+.toolbar-btn { padding:4px 8px; border-radius:4px; font-weight:600; font-size:14px; transition:all .2s; cursor:pointer; }
+.toolbar-btn:hover { background:#e0e7ff; color:#4338ca; }
+.dark .toolbar-btn:hover { background:#374151; color:#a5b4fc; }
+
+/* ── Modal ── */
+.modal-back { position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:200; display:flex; align-items:center; justify-content:center; padding:1rem; }
+.modal-box { background:white; border-radius:16px; box-shadow:0 20px 60px rgba(0,0,0,0.2); }
+.dark .modal-box { background:#1e293b; }
+
+/* ── Range slider ── */
+input[type="range"] { accent-color:#4f46e5; -webkit-appearance:none; appearance:none; background:transparent; }
+input[type="range"]::-webkit-slider-runnable-track { background:#c7d2fe; border-radius:9999px; height:6px; }
+.dark input[type="range"]::-webkit-slider-runnable-track { background:#3730a3; }
+input[type="range"]::-webkit-slider-thumb { -webkit-appearance:none; appearance:none; width:16px; height:16px; border-radius:50%; background:#4f46e5; cursor:pointer; margin-top:-5px; box-shadow:0 1px 3px rgba(0,0,0,.2); }
+
+/* ── Fade in ── */
+@keyframes fadeIn { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:translateY(0)} }
+.fade-in { animation:fadeIn .3s ease both; }
+
+/* ── Loading spin ── */
+@keyframes spin { to{transform:rotate(360deg)} }
+.animate-spin { animation:spin 1s linear infinite; }
+</style>
+</head>
+<body class="text-gray-800 dark:text-gray-100">
+
+<!-- ══════════════════════════════════════
+     HEADER / TOOLBAR
+══════════════════════════════════════ -->
+<header class="flex-shrink-0 bg-white dark:bg-gray-900 border-b border-gray-100 dark:border-gray-800 px-4 py-2 flex items-center gap-2 flex-wrap">
+  <!-- Title -->
+  <div class="flex items-center gap-2 min-w-0 mr-2">
+    <div class="w-7 h-7 rounded-lg bg-indigo-600 flex items-center justify-center text-white text-xs font-bold flex-shrink-0">পা</div>
+    <span id="chapter-title" class="font-bold text-sm text-gray-800 dark:text-white truncate max-w-[200px]">ডিজিটাল পাঠ রিডার</span>
+  </div>
+
+  <div class="flex-1"></div>
+
+  <!-- Tools -->
+  <div class="flex items-center gap-1.5 flex-wrap">
+    <!-- Cloud URL -->
+    <button onclick="openURLModal()"
+      class="flex items-center gap-1 px-2.5 py-1.5 text-xs border border-gray-200 dark:border-gray-700 rounded-lg text-purple-600 dark:text-purple-400 hover:bg-purple-50 dark:hover:bg-purple-900/20 transition">
+      <i data-lucide="cloud" class="h-3.5 w-3.5"></i><span class="hidden sm:inline">ক্লাউড লিংক</span>
+    </button>
+    <!-- File upload -->
+    <label class="flex items-center gap-1 px-2.5 py-1.5 text-xs border border-gray-200 dark:border-gray-700 rounded-lg text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition cursor-pointer">
+      <i data-lucide="upload" class="h-3.5 w-3.5"></i><span class="hidden sm:inline">ফাইল</span>
+      <input type="file" class="hidden" accept=".txt,.md" onchange="loadFile(this)">
+    </label>
+    <!-- Edit -->
+    <button onclick="openEditor()"
+      class="flex items-center gap-1 px-2.5 py-1.5 text-xs border border-gray-200 dark:border-gray-700 rounded-lg text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 transition">
+      <i data-lucide="edit" class="h-3.5 w-3.5"></i><span class="hidden sm:inline">এডিট</span>
+    </button>
+    <!-- Split mode toggle -->
+    <button onclick="toggleSplitMode()" id="split-btn"
+      class="flex items-center gap-1 px-2.5 py-1.5 text-xs border border-gray-200 dark:border-gray-700 rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-800 transition">
+      <i data-lucide="book-open" class="h-3.5 w-3.5"></i>
+      <span class="hidden sm:inline">বই মোড</span>
+      <span id="split-badge" class="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400">বন্ধ</span>
+    </button>
+    <!-- Font size -->
+    <div class="flex items-center gap-1.5 border border-gray-200 dark:border-gray-700 rounded-lg px-2.5 py-1">
+      <span class="text-gray-400 text-[10px] font-bold">A</span>
+      <input type="range" id="font-slider" min="10" max="200" step="1" value="100"
+        oninput="applyFontSize(this.value)" class="w-16 h-1.5 cursor-pointer">
+      <span class="text-gray-600 dark:text-gray-300 text-xs font-bold">A</span>
+      <span id="font-label" class="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 w-8 text-center">100%</span>
+    </div>
+    <!-- Dark mode -->
+    <button onclick="toggleTheme()" class="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-400 transition">
+      <i data-lucide="moon" class="h-4 w-4 dark:hidden"></i>
+      <i data-lucide="sun"  class="h-4 w-4 hidden dark:block"></i>
+    </button>
+  </div>
+</header>
+
+<!-- ══════════════════════════════════════
+     CONTENT AREA
+══════════════════════════════════════ -->
+<div id="content-body" class="flex-1 min-h-0 relative overflow-y-auto bg-white dark:bg-gray-900">
+
+  <!-- Loading indicator -->
+  <div id="loading-indicator" class="hidden absolute inset-0 flex items-center justify-center bg-white/80 dark:bg-gray-900/80 z-20">
+    <div class="flex flex-col items-center gap-3">
+      <div class="w-10 h-10 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin"></div>
+      <p class="text-sm text-gray-500 dark:text-gray-400">লোড হচ্ছে...</p>
+    </div>
+  </div>
+
+  <!-- ── MODE 1: Scroll View ── -->
+  <div id="reader-scroll-view">
+    <div id="render-markdown"
+         class="prose dark:prose-invert max-w-none px-6 py-8 md:px-14 md:py-12"
+         style="font-size:var(--reader-font-size,1rem); line-height:var(--reader-line-height,1.8);">
+    </div>
+  </div>
+
+  <!-- Empty state -->
+  <div id="empty-text-msg" class="hidden absolute inset-0 flex flex-col items-center justify-center text-gray-400">
+    <i data-lucide="file-text" class="h-16 w-16 mb-4 opacity-20"></i>
+    <p class="text-base font-medium">কোনো কন্টেন্ট নেই</p>
+    <p class="text-sm mt-1">উপরের বাটন দিয়ে কন্টেন্ট যোগ করুন</p>
+    <div class="flex gap-2 mt-4">
+      <button onclick="openEditor()" class="px-4 py-2 bg-indigo-600 text-white text-sm rounded-xl font-semibold hover:bg-indigo-700 transition">✏ এডিট করুন</button>
+      <button onclick="loadSample()" class="px-4 py-2 border border-gray-200 dark:border-gray-700 text-sm rounded-xl hover:bg-gray-50 dark:hover:bg-gray-800 transition">📄 নমুনা দেখুন</button>
+    </div>
+  </div>
+
+  <!-- ── MODE 2: Book Mode ── -->
+  <div id="book-mode-wrapper">
+    <div id="book-spread">
+      <!-- বাম পাতা -->
+      <div class="book-page left-page" id="book-left-page">
+        <div class="book-page-content-area" id="book-left-content-area">
+          <div id="book-left-content" class="prose dark:prose-invert max-w-none"></div>
+        </div>
+        <div class="book-page-num" id="book-left-num"></div>
+      </div>
+      <!-- ডান পাতা -->
+      <div class="book-page right-page" id="book-right-page">
+        <div class="book-page-content-area" id="book-right-content-area">
+          <div id="book-right-content" class="prose dark:prose-invert max-w-none"></div>
+        </div>
+        <div class="book-page-num" id="book-right-num"></div>
+      </div>
+    </div>
+    <!-- পরিমাপের probe (লুকানো) -->
+    <div id="book-measure-probe" style="position:fixed;top:-9999px;left:-9999px;opacity:0;pointer-events:none;z-index:-1;overflow:visible;"></div>
+    <!-- Book navigation bar -->
+    <div id="book-nav-bar">
+      <button onclick="bookChangePage(-1)" id="btn-prev"
+        class="flex items-center gap-1 px-3 py-1.5 bg-white/80 dark:bg-gray-800/80 rounded-lg text-sm font-medium text-gray-600 dark:text-gray-300 hover:bg-white dark:hover:bg-gray-800 transition shadow-sm border border-gray-200 dark:border-gray-700">
+        <i data-lucide="chevron-left" class="h-4 w-4"></i> আগের পাতা
+      </button>
+      <span id="book-progress" class="text-xs text-gray-500 dark:text-gray-400 font-medium"></span>
+      <button onclick="bookChangePage(1)" id="btn-next"
+        class="flex items-center gap-1 px-3 py-1.5 bg-white/80 dark:bg-gray-800/80 rounded-lg text-sm font-medium text-gray-600 dark:text-gray-300 hover:bg-white dark:hover:bg-gray-800 transition shadow-sm border border-gray-200 dark:border-gray-700">
+        পরের পাতা <i data-lucide="chevron-right" class="h-4 w-4"></i>
+      </button>
+    </div>
+  </div>
+
+</div>
+
+<!-- ══════════════════════════════════════
+     MODAL: MARKDOWN EDITOR
+══════════════════════════════════════ -->
+<div id="editor-modal" class="hidden modal-back">
+  <div class="modal-box w-full max-w-4xl" style="height:85vh; display:flex; flex-direction:column; margin:0 1rem;">
+    <!-- Header -->
+    <div class="flex items-center justify-between px-5 py-3 border-b border-gray-100 dark:border-gray-800 flex-shrink-0">
+      <h2 class="font-bold text-gray-900 dark:text-white text-sm">ডিজিটাল পাঠ এডিট (Markdown)</h2>
+      <button onclick="closeEditor()" class="p-2 rounded-xl hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-400">
+        <i data-lucide="x" class="h-4 w-4"></i>
+      </button>
+    </div>
+    <!-- Toolbar -->
+    <div class="flex-shrink-0 flex flex-wrap gap-1.5 px-4 py-2 bg-gray-50 dark:bg-gray-800 border-b border-gray-100 dark:border-gray-700">
+      <button onclick="insertMD('**','**')"        class="toolbar-btn text-gray-700 dark:text-gray-300" title="Bold"><b>B</b></button>
+      <button onclick="insertMD('*','*')"          class="toolbar-btn text-gray-700 dark:text-gray-300 italic" title="Italic"><i>I</i></button>
+      <div class="w-px h-5 bg-gray-300 dark:bg-gray-600 mx-0.5 self-center"></div>
+      <button onclick="insertMD('# ','')"          class="toolbar-btn text-gray-700 dark:text-gray-300" title="H1">H1</button>
+      <button onclick="insertMD('## ','')"         class="toolbar-btn text-gray-700 dark:text-gray-300" title="H2">H2</button>
+      <button onclick="insertMD('### ','')"        class="toolbar-btn text-gray-700 dark:text-gray-300" title="H3">H3</button>
+      <div class="w-px h-5 bg-gray-300 dark:bg-gray-600 mx-0.5 self-center"></div>
+      <button onclick="insertMD('- ','')"          class="toolbar-btn text-gray-700 dark:text-gray-300" title="List">≡</button>
+      <button onclick="insertMD('> ','')"          class="toolbar-btn text-gray-700 dark:text-gray-300" title="Quote">"</button>
+      <button onclick="insertMD('\`','\`')"        class="toolbar-btn text-gray-700 dark:text-gray-300" title="Code">&lt;/&gt;</button>
+      <button onclick="insertMD('[','](url)')"     class="toolbar-btn text-gray-700 dark:text-gray-300" title="Link">🔗</button>
+      <button onclick="insertMD('---\n','')"       class="toolbar-btn text-gray-700 dark:text-gray-300" title="Divider">—</button>
+      <div class="w-px h-5 bg-gray-300 dark:bg-gray-600 mx-0.5 self-center"></div>
+      <button onclick="openImgModal()"             class="toolbar-btn bg-indigo-100 text-indigo-700 dark:bg-indigo-900 dark:text-indigo-300" title="Image">🖼 ছবি</button>
+    </div>
+    <!-- Editor + Preview -->
+    <div class="flex-1 flex gap-0 md:gap-4 px-4 py-3 overflow-hidden min-h-0">
+      <textarea id="editor-textarea" rows="1"
+        class="w-full md:w-1/2 h-full p-3 border border-gray-200 dark:border-gray-600 rounded-xl dark:bg-gray-800 dark:text-white font-mono text-sm outline-none resize-none focus:ring-2 focus:ring-indigo-400"
+        placeholder="# শিরোনাম&#10;&#10;**বোল্ড** টেক্সট&#10;&#10;- তালিকা ১&#10;- তালিকা ২"
+        oninput="updatePreview()"></textarea>
+      <div class="hidden md:block w-1/2 h-full border border-gray-200 dark:border-gray-700 rounded-xl p-4 overflow-y-auto bg-gray-50 dark:bg-gray-800/50 prose dark:prose-invert max-w-none text-sm" id="editor-preview">
+        <p class="text-gray-400 text-center mt-10 not-prose">Preview</p>
+      </div>
+    </div>
+    <!-- Footer -->
+    <div class="flex-shrink-0 flex justify-between items-center px-5 py-3 border-t border-gray-100 dark:border-gray-800">
+      <button onclick="clearContent()" class="text-xs text-red-400 hover:text-red-600 transition">সব মুছুন</button>
+      <div class="flex gap-2">
+        <button onclick="closeEditor()" class="px-4 py-2 text-sm text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-xl transition">বাতিল</button>
+        <button onclick="saveContent()" class="px-5 py-2 text-sm bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition">সংরক্ষণ করুন</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════
+     MODAL: CLOUD URL
+══════════════════════════════════════ -->
+<div id="url-modal" class="hidden modal-back" onclick="closeURLModal(event)">
+  <div class="modal-box w-full max-w-md p-6">
+    <h3 class="font-bold text-gray-900 dark:text-white mb-4">ক্লাউড টেক্সট লিংক</h3>
+    <input type="text" id="url-input"
+      class="w-full px-3 py-2.5 border border-gray-200 dark:border-gray-600 rounded-xl dark:bg-gray-800 dark:text-white outline-none focus:ring-2 focus:ring-indigo-400 text-sm mb-2"
+      placeholder="Google Drive / Raw Text URL">
+    <p class="text-xs text-gray-500 dark:text-gray-400 mb-4">Google Drive-এর লিংকটি 'Anyone with the link' মুডে থাকতে হবে।</p>
+    <div class="flex justify-end gap-2">
+      <button onclick="closeURLModal()" class="px-4 py-2 text-sm text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-xl transition">বাতিল</button>
+      <button onclick="saveURL()" class="px-4 py-2 text-sm bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition">লোড করুন</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════
+     MODAL: IMAGE INSERT
+══════════════════════════════════════ -->
+<div id="img-modal" class="hidden modal-back" onclick="closeImgModal(event)">
+  <div class="modal-box w-full max-w-lg p-6">
+    <div class="flex items-center justify-between mb-4">
+      <h3 class="font-bold text-gray-900 dark:text-white">ছবির লেআউট নির্বাচন</h3>
+      <button onclick="closeImgModal()" class="text-gray-400 hover:text-gray-600"><i data-lucide="x" class="h-4 w-4"></i></button>
+    </div>
+    <!-- Layout tabs -->
+    <div class="flex gap-2 mb-4 border-b border-gray-200 dark:border-gray-700 pb-2">
+      <button onclick="setImgLayout('float')"  id="img-tab-float"  class="px-3 py-1 text-sm font-medium rounded-md bg-indigo-100 text-indigo-700 dark:bg-indigo-900 dark:text-indigo-300 transition">Text Wrap</button>
+      <button onclick="setImgLayout('center')" id="img-tab-center" class="px-3 py-1 text-sm font-medium rounded-md text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition">Center</button>
+      <button onclick="setImgLayout('grid')"   id="img-tab-grid"   class="px-3 py-1 text-sm font-medium rounded-md text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition">Gallery</button>
+    </div>
+    <!-- Float inputs -->
+    <div id="img-inputs-float" class="space-y-3">
+      <div class="grid grid-cols-2 gap-3">
+        <select id="img-float-dir"  class="px-3 py-2 border border-gray-200 dark:border-gray-600 rounded-xl dark:bg-gray-800 dark:text-white text-sm">
+          <option value="right">ডান দিকে (Right)</option>
+          <option value="left">বাম দিকে (Left)</option>
+        </select>
+        <select id="img-float-size" class="px-3 py-2 border border-gray-200 dark:border-gray-600 rounded-xl dark:bg-gray-800 dark:text-white text-sm">
+          <option value="w-1/2 md:w-1/3">মাঝারি (33%)</option>
+          <option value="w-1/2 md:w-1/4">ছোট (25%)</option>
+          <option value="w-1/2">বড় (50%)</option>
+        </select>
+      </div>
+      <input type="text" id="img-float-url" class="w-full px-3 py-2 border border-gray-200 dark:border-gray-600 rounded-xl dark:bg-gray-800 dark:text-white text-sm outline-none" placeholder="ছবির URL">
+      <input type="text" id="img-float-cap" class="w-full px-3 py-2 border border-gray-200 dark:border-gray-600 rounded-xl dark:bg-gray-800 dark:text-white text-sm outline-none" placeholder="ক্যাপশন (ঐচ্ছিক)">
+    </div>
+    <!-- Center inputs -->
+    <div id="img-inputs-center" class="hidden space-y-3">
+      <input type="text" id="img-center-url" class="w-full px-3 py-2 border border-gray-200 dark:border-gray-600 rounded-xl dark:bg-gray-800 dark:text-white text-sm outline-none" placeholder="ছবির URL">
+      <input type="text" id="img-center-cap" class="w-full px-3 py-2 border border-gray-200 dark:border-gray-600 rounded-xl dark:bg-gray-800 dark:text-white text-sm outline-none" placeholder="ক্যাপশন">
+    </div>
+    <!-- Grid inputs -->
+    <div id="img-inputs-grid" class="hidden space-y-3">
+      <p class="text-xs text-gray-500">দুটি ছবি পাশাপাশি দেখাবে</p>
+      <div class="border border-dashed border-gray-300 dark:border-gray-600 rounded-xl p-3 space-y-2">
+        <input type="text" id="img-grid-url1" class="w-full px-3 py-2 border border-gray-200 dark:border-gray-600 rounded-lg dark:bg-gray-800 dark:text-white text-sm outline-none" placeholder="১ম ছবির URL">
+        <input type="text" id="img-grid-cap1" class="w-full px-3 py-2 border border-gray-200 dark:border-gray-600 rounded-lg dark:bg-gray-800 dark:text-white text-sm outline-none" placeholder="১ম ক্যাপশন">
+      </div>
+      <div class="border border-dashed border-gray-300 dark:border-gray-600 rounded-xl p-3 space-y-2">
+        <input type="text" id="img-grid-url2" class="w-full px-3 py-2 border border-gray-200 dark:border-gray-600 rounded-lg dark:bg-gray-800 dark:text-white text-sm outline-none" placeholder="২য় ছবির URL">
+        <input type="text" id="img-grid-cap2" class="w-full px-3 py-2 border border-gray-200 dark:border-gray-600 rounded-lg dark:bg-gray-800 dark:text-white text-sm outline-none" placeholder="২য় ক্যাপশন">
+      </div>
+    </div>
+    <div class="flex justify-end gap-2 mt-5">
+      <button onclick="closeImgModal()" class="px-4 py-2 text-sm text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-xl transition">বাতিল</button>
+      <button onclick="insertImg()" class="px-4 py-2 text-sm bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 font-semibold transition">যুক্ত করুন</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ══════════════════════════════════════════
+// STATE
+// ══════════════════════════════════════════
+const content = {
+    text:    '',
+    textUrl: ''
+};
+
+let splitModeActive    = localStorage.getItem('dpr_splitMode') === 'true';
+let bookModeActive     = false;
+let bookPages          = [];
+let bookCurrentSpread  = 0;
+let _bookRawHTML       = '';
+let _probeWidth        = 0;
+let _probeFontSize     = '';
+let _probeLH           = '';
+let currentImgLayout   = 'float';
+
+// ══════════════════════════════════════════
+// MARKED.JS SETUP
+// ══════════════════════════════════════════
+const renderer = new marked.Renderer();
+renderer.image = (href, title, text) =>
+    `<img src="${href}" alt="${text}" title="${title||''}" class="max-w-full h-auto rounded-lg shadow-md my-4 mx-auto block" onerror="this.style.display='none'">`;
+renderer.link = (href, title, text) =>
+    `<a href="${href}" title="${title||''}" target="_blank" class="text-blue-600 hover:underline break-words">${text}</a>`;
+renderer.table = (header, body) =>
+    `<div class="overflow-x-auto my-4 rounded-lg border border-gray-200 dark:border-gray-700"><table class="min-w-full divide-y divide-gray-200 dark:divide-gray-700"><thead class="bg-gray-50 dark:bg-gray-800">${header}</thead><tbody class="bg-white dark:bg-gray-900 divide-y divide-gray-200 dark:divide-gray-700">${body}</tbody></table></div>`;
+marked.setOptions({ renderer, gfm: true, breaks: true });
+
+// ══════════════════════════════════════════
+// RENDER
+// ══════════════════════════════════════════
+function render() {
+    const viewer    = document.getElementById('render-markdown');
+    const scrollV   = document.getElementById('reader-scroll-view');
+    const emptyMsg  = document.getElementById('empty-text-msg');
+    const loader    = document.getElementById('loading-indicator');
+    const wrapper   = document.getElementById('book-mode-wrapper');
+
+    // Reset
+    bookModeActive = false; bookPages = [];
+    if (wrapper) wrapper.classList.remove('active');
+    viewer.innerHTML = '';
+    emptyMsg.classList.add('hidden');
+    loader.classList.add('hidden');
+
+    if (content.textUrl) {
+        loader.classList.remove('hidden');
+        if (scrollV) scrollV.style.display = splitModeActive ? 'none' : '';
+        fetchText(content.textUrl)
+            .then(text => {
+                viewer.innerHTML = marked.parse(text);
+                loader.classList.add('hidden');
+                if (splitModeActive) activateBook(); else if (scrollV) scrollV.style.display = '';
+            })
+            .catch(err => {
+                viewer.innerHTML = `<div style="color:#ef4444;text-align:center;padding:2rem">❌ লোড ব্যর্থ: ${err.message}</div>`;
+                loader.classList.add('hidden');
+                if (scrollV) scrollV.style.display = '';
+            });
+    } else if (content.text && content.text.trim()) {
+        if (scrollV) scrollV.style.display = splitModeActive ? 'none' : '';
+        viewer.innerHTML = marked.parse(content.text);
+        if (splitModeActive) activateBook();
+    } else {
+        if (splitModeActive) { if (scrollV) scrollV.style.display = 'none'; showBlankBook(); }
+        else { if (scrollV) scrollV.style.display = ''; emptyMsg.classList.remove('hidden'); }
+    }
+}
+
+// ══════════════════════════════════════════
+// FETCH (CORS proxy)
+// ══════════════════════════════════════════
+async function fetchText(url) {
+    if (!url?.startsWith('http')) throw new Error("Invalid URL");
+    let target = url;
+    if (url.includes('drive.google.com')) {
+        const m = url.match(/\/d\/([a-zA-Z0-9_-]+)/) || url.match(/id=([a-zA-Z0-9_-]+)/);
+        if (m?.[1]) target = `https://drive.google.com/uc?id=${m[1]}&export=download`;
+    }
+    const proxies = [
+        u => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}`,
+        u => `https://corsproxy.io/?${encodeURIComponent(u)}`,
+    ];
+    for (const p of proxies) {
+        try { const r = await fetch(p(target)); if (r.ok) return await r.text(); } catch(e) {}
+    }
+    throw new Error("কন্টেন্ট লোড করা সম্ভব হয়নি");
+}
+
+// ══════════════════════════════════════════
+// FONT SIZE
+// ══════════════════════════════════════════
+function applyFontSize(pct) {
+    pct = parseInt(pct);
+    const sz = (16 * pct / 100).toFixed(2) + 'px';
+    const lh = Math.max(1.2, Math.min(2.5, 1.4 + (pct - 100) / 400)).toFixed(2);
+    document.documentElement.style.setProperty('--reader-font-size', sz);
+    document.documentElement.style.setProperty('--reader-line-height', lh);
+    document.getElementById('font-label').textContent = pct + '%';
+    document.getElementById('font-slider').value = pct;
+    localStorage.setItem('dpr_fontSize', pct);
+    if (bookModeActive) { clearTimeout(window._repTimer); window._repTimer = setTimeout(repaginate, 120); }
+}
+
+// ══════════════════════════════════════════
+// BOOK MODE ENGINE
+// ══════════════════════════════════════════
+function _syncProbe() {
+    const cs = getComputedStyle(document.documentElement);
+    _probeFontSize = cs.getPropertyValue('--reader-font-size').trim() || '1rem';
+    _probeLH       = cs.getPropertyValue('--reader-line-height').trim() || '1.8';
+}
+
+function _probeH(html) {
+    const probe = document.getElementById('book-measure-probe');
+    probe.style.width = _probeWidth + 'px';
+    probe.innerHTML = `<div class="prose dark:prose-invert max-w-none" style="font-size:${_probeFontSize};line-height:${_probeLH}">${html}</div>`;
+    const h = probe.firstElementChild?.scrollHeight || probe.scrollHeight;
+    probe.innerHTML = '';
+    return h;
+}
+
+function _splitBlock(block, pages, curHTML, curH, pageH) {
+    const tag = (block.tagName||'p').toLowerCase();
+    const m   = block.outerHTML.match(/^<[a-z0-9]+([^>]*)>/i);
+    const atr = m?.[1]||'';
+    const inner = block.innerHTML;
+    const sentences = inner.match(/[^।。！？.!?\n]+[।。！？.!?\n]?/g)||[inner];
+    let part = '';
+    for (const s of sentences) {
+        if (_probeH(curHTML+`<${tag}${atr}>${part+s}</${tag}>`) <= pageH) { part+=s; continue; }
+        for (const w of s.split(/(\s+)/)) {
+            if (_probeH(curHTML+`<${tag}${atr}>${part+w}</${tag}>`) <= pageH) { part+=w; continue; }
+            if (part.trim()) curHTML += `<${tag}${atr}>${part}</${tag}>`;
+            pages.push(curHTML); curHTML=''; curH=0; part=w;
+        }
+    }
+    if (part.trim()) { curHTML+=`<${tag}${atr}>${part}</${tag}>`; curH=_probeH(curHTML); }
+    return {curHTML, curH};
+}
+
+function _paginate(html, pageH) {
+    const tmp = document.createElement('div'); tmp.innerHTML=html;
+    const blocks = Array.from(tmp.children);
+    const pages=[]; let curHTML='', curH=0;
+    const SPLIT = new Set(['p','h1','h2','h3','h4','h5','h6','li','blockquote','dt','dd']);
+    const flush=()=>{ if(curHTML.trim())pages.push(curHTML); curHTML=''; curH=0; };
+    for (const b of blocks) {
+        const outer=b.outerHTML, testH=_probeH(curHTML+outer);
+        if (testH<=pageH) { curHTML+=outer; curH=testH; continue; }
+        const tag=(b.tagName||'').toLowerCase();
+        if (SPLIT.has(tag)) {
+            const sp=pageH-curH, ah=_probeH(outer);
+            if (sp<pageH*0.12) { flush(); if(ah<=pageH){curHTML=outer;curH=ah;}else{const r=_splitBlock(b,pages,'',0,pageH);curHTML=r.curHTML;curH=r.curH;} }
+            else { const r=_splitBlock(b,pages,curHTML,curH,pageH); curHTML=r.curHTML; curH=r.curH; }
+        } else { flush(); const ah=_probeH(outer); curHTML=outer; curH=ah; if(ah>pageH)flush(); }
+    }
+    flush(); return pages.length?pages:[''];
+}
+
+function activateBook() {
+    const renderMd = document.getElementById('render-markdown');
+    const scrollV  = document.getElementById('reader-scroll-view');
+    const wrapper  = document.getElementById('book-mode-wrapper');
+    const rawHTML  = renderMd?.innerHTML||'';
+    if (!rawHTML.trim()) { if(scrollV)scrollV.style.display=''; return; }
+    bookModeActive=true; _bookRawHTML=rawHTML;
+    if(scrollV)scrollV.style.display='none';
+    if(wrapper)wrapper.classList.add('active');
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+        const ca = document.getElementById('book-left-content-area');
+        if(!ca) return;
+        const cs = window.getComputedStyle(ca);
+        const pH = ca.clientHeight-(parseFloat(cs.paddingTop)||0)-(parseFloat(cs.paddingBottom)||0);
+        _probeWidth = ca.clientWidth-(parseFloat(cs.paddingLeft)||0)-(parseFloat(cs.paddingRight)||0);
+        _syncProbe();
+        bookPages=[]; bookCurrentSpread=0;
+        bookPages = _paginate(rawHTML, pH);
+        showSpread();
+    }));
+}
+
+function showSpread() {
+    const total=bookPages.length, li=bookCurrentSpread, ri=li+1;
+    const lEl=document.getElementById('book-left-content');
+    const rEl=document.getElementById('book-right-content');
+    const sty=`font-size:${_probeFontSize};line-height:${_probeLH}`;
+    lEl.setAttribute('style',sty); rEl.setAttribute('style',sty);
+    const mob=window.innerWidth<=640;
+    lEl.innerHTML=bookPages[li]||'';
+    rEl.innerHTML=(!mob&&ri<total)?bookPages[ri]:'';
+    document.getElementById('book-left-num').textContent=`— ${li+1} / ${total} —`;
+    document.getElementById('book-right-num').textContent=(!mob&&ri<total)?`— ${ri+1} / ${total} —`:'';
+    document.getElementById('book-progress').textContent=`পাতা ${li+1}${!mob&&ri<total?' – '+(ri+1):''} / ${total}`;
+    // nav button state
+    document.getElementById('btn-prev').style.opacity=li<=0?'0.4':'1';
+    document.getElementById('btn-next').style.opacity=(mob?li>=total-1:li+2>=total)?'0.4':'1';
+    lucide.createIcons();
+}
+
+function showBlankBook() {
+    const wrapper=document.getElementById('book-mode-wrapper');
+    const lEl=document.getElementById('book-left-content');
+    const rEl=document.getElementById('book-right-content');
+    if(wrapper)wrapper.classList.add('active');
+    if(lEl){lEl.innerHTML='';lEl.removeAttribute('style');}
+    if(rEl){rEl.innerHTML='';rEl.removeAttribute('style');}
+    document.getElementById('book-left-num').textContent='';
+    document.getElementById('book-right-num').textContent='';
+    document.getElementById('book-progress').textContent='';
+}
+
+function bookChangePage(dir) {
+    const step=window.innerWidth<=640?1:2;
+    const next=bookCurrentSpread+dir*step;
+    if(next<0||next>=bookPages.length)return;
+    bookCurrentSpread=next; showSpread();
+}
+
+function deactivateBook() {
+    if(!bookModeActive)return;
+    bookModeActive=false; bookPages=[];
+    const scrollV=document.getElementById('reader-scroll-view');
+    const wrapper=document.getElementById('book-mode-wrapper');
+    if(scrollV)scrollV.style.display='';
+    if(wrapper)wrapper.classList.remove('active');
+}
+
+function repaginate() {
+    if(!bookModeActive||!_bookRawHTML)return;
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+        const ca=document.getElementById('book-left-content-area');
+        if(!ca)return;
+        const cs=window.getComputedStyle(ca);
+        const pH=ca.clientHeight-(parseFloat(cs.paddingTop)||0)-(parseFloat(cs.paddingBottom)||0);
+        _probeWidth=ca.clientWidth-(parseFloat(cs.paddingLeft)||0)-(parseFloat(cs.paddingRight)||0);
+        _syncProbe();
+        const prev=bookCurrentSpread, prevT=bookPages.length;
+        bookPages=_paginate(_bookRawHTML,pH);
+        const step=window.innerWidth<=640?1:2;
+        let nL=Math.floor((prevT>0?prev/prevT:0)*bookPages.length);
+        if(step===2&&nL%2!==0)nL--;
+        bookCurrentSpread=Math.max(0,Math.min(nL,bookPages.length-1));
+        showSpread();
+    }));
+}
+
+function toggleSplitMode() {
+    splitModeActive=!splitModeActive;
+    localStorage.setItem('dpr_splitMode',splitModeActive);
+    const badge=document.getElementById('split-badge');
+    if(splitModeActive){
+        badge.textContent='চালু';
+        badge.className='px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300';
+        activateBook();
+    } else {
+        badge.textContent='বন্ধ';
+        badge.className='px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400';
+        deactivateBook();
+    }
+}
+
+// Wheel + Touch
+(()=>{
+    let _lw=0;
+    document.addEventListener('wheel',e=>{
+        if(!bookModeActive)return;
+        const w=document.getElementById('book-mode-wrapper');
+        if(!w?.classList.contains('active')||!w.contains(e.target))return;
+        e.preventDefault();
+        const now=Date.now(); if(now-_lw<80)return; _lw=now;
+        bookChangePage(e.deltaY>0?1:-1);
+    },{passive:false});
+})();
+(()=>{
+    let sx=0,sy=0;
+    document.addEventListener('touchstart',e=>{ if(!bookModeActive)return; sx=e.touches[0].clientX; sy=e.touches[0].clientY; },{passive:true});
+    document.addEventListener('touchend',e=>{
+        if(!bookModeActive)return;
+        const w=document.getElementById('book-mode-wrapper');
+        if(!w?.classList.contains('active'))return;
+        const dx=e.changedTouches[0].clientX-sx, dy=e.changedTouches[0].clientY-sy;
+        if(Math.abs(dx)<40||Math.abs(dy)>Math.abs(dx))return;
+        bookChangePage(dx<0?1:-1);
+    },{passive:true});
+})();
+
+window.addEventListener('resize',()=>{
+    if(bookModeActive){clearTimeout(window._repTimer);window._repTimer=setTimeout(repaginate,200);}
+});
+
+// ══════════════════════════════════════════
+// EDITOR MODAL
+// ══════════════════════════════════════════
+function openEditor() {
+    document.getElementById('editor-textarea').value = content.text||'';
+    updatePreview();
+    document.getElementById('editor-modal').classList.remove('hidden');
+    document.body.style.overflow='hidden';
+}
+function closeEditor() {
+    document.getElementById('editor-modal').classList.add('hidden');
+    document.body.style.overflow='';
+}
+function saveContent() {
+    content.text    = document.getElementById('editor-textarea').value;
+    content.textUrl = '';
+    render(); closeEditor();
+}
+function clearContent() {
+    if(confirm('সব কন্টেন্ট মুছবেন?')) { content.text=''; content.textUrl=''; render(); closeEditor(); }
+}
+function updatePreview() {
+    const val = document.getElementById('editor-textarea').value||'';
+    document.getElementById('editor-preview').innerHTML = marked.parse(val) || '<p class="text-gray-400 text-center mt-10 not-prose">Preview</p>';
+}
+function insertMD(pre, suf) {
+    const ta=document.getElementById('editor-textarea');
+    const s=ta.selectionStart, e=ta.selectionEnd, t=ta.value;
+    ta.value=t.substring(0,s)+pre+t.substring(s,e)+suf+t.substring(e);
+    ta.selectionStart=s+pre.length; ta.selectionEnd=e+pre.length;
+    ta.focus(); ta.dispatchEvent(new Event('input'));
+}
+
+// ══════════════════════════════════════════
+// URL MODAL
+// ══════════════════════════════════════════
+function openURLModal() {
+    document.getElementById('url-input').value=content.textUrl||'';
+    document.getElementById('url-modal').classList.remove('hidden');
+    document.body.style.overflow='hidden';
+}
+function closeURLModal(e) {
+    if(!e||e.target===document.getElementById('url-modal')){
+        document.getElementById('url-modal').classList.add('hidden');
+        document.body.style.overflow='';
+    }
+}
+function saveURL() {
+    const url=(document.getElementById('url-input').value||'').trim();
+    if(url){ content.textUrl=url; content.text=''; render(); }
+    closeURLModal();
+}
+
+// ══════════════════════════════════════════
+// IMAGE MODAL
+// ══════════════════════════════════════════
+function openImgModal() { document.getElementById('img-modal').classList.remove('hidden'); setImgLayout('float'); }
+function closeImgModal(e) {
+    if(!e||e.target===document.getElementById('img-modal')){
+        document.getElementById('img-modal').classList.add('hidden');
+    }
+}
+function setImgLayout(l) {
+    currentImgLayout=l;
+    ['float','center','grid'].forEach(t=>{
+        const tab=document.getElementById('img-tab-'+t);
+        const inp=document.getElementById('img-inputs-'+t);
+        if(t===l){ tab.className='px-3 py-1 text-sm font-medium rounded-md bg-indigo-100 text-indigo-700 dark:bg-indigo-900 dark:text-indigo-300 transition'; inp.classList.remove('hidden'); }
+        else     { tab.className='px-3 py-1 text-sm font-medium rounded-md text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition'; inp.classList.add('hidden'); }
+    });
+}
+function insertImg() {
+    let html='';
+    if(currentImgLayout==='float'){
+        const dir=document.getElementById('img-float-dir').value;
+        const sz=document.getElementById('img-float-size').value;
+        const url=document.getElementById('img-float-url').value;
+        const cap=document.getElementById('img-float-cap').value;
+        if(!url){alert('URL দিন');return;}
+        html=`<div class="${dir==='right'?'float-right':'float-left'} ${sz} ml-4 mb-2"><img src="${url}" class="rounded-lg shadow w-full" alt="${cap}">${cap?`<p class="text-center text-xs text-gray-500 mt-1 italic">${cap}</p>`:''}</div>`;
+    } else if(currentImgLayout==='center'){
+        const url=document.getElementById('img-center-url').value;
+        const cap=document.getElementById('img-center-cap').value;
+        if(!url){alert('URL দিন');return;}
+        html=`<figure class="w-full my-4"><img src="${url}" class="mx-auto rounded-lg shadow max-h-96 block" alt="${cap}">${cap?`<figcaption class="text-center text-sm text-gray-500 mt-1 italic">${cap}</figcaption>`:''}</figure>`;
+    } else {
+        const u1=document.getElementById('img-grid-url1').value;
+        const c1=document.getElementById('img-grid-cap1').value;
+        const u2=document.getElementById('img-grid-url2').value;
+        const c2=document.getElementById('img-grid-cap2').value;
+        if(!u1||!u2){alert('দুটি URL দিন');return;}
+        html=`<div class="grid grid-cols-1 md:grid-cols-2 gap-4 my-4"><figure><img src="${u1}" class="w-full rounded-lg shadow h-auto">${c1?`<figcaption class="text-center text-xs text-gray-500 mt-1">${c1}</figcaption>`:''}</figure><figure><img src="${u2}" class="w-full rounded-lg shadow h-auto">${c2?`<figcaption class="text-center text-xs text-gray-500 mt-1">${c2}</figcaption>`:''}</figure></div>`;
+    }
+    insertMD(html,'');
+    document.querySelectorAll('#img-modal input[type="text"]').forEach(i=>i.value='');
+    closeImgModal();
+}
+
+// ══════════════════════════════════════════
+// FILE UPLOAD
+// ══════════════════════════════════════════
+function loadFile(input) {
+    if(!input.files?.[0])return;
+    const reader=new FileReader();
+    reader.onload=e=>{
+        content.text=e.target.result;
+        content.textUrl='';
+        document.getElementById('chapter-title').textContent=input.files[0].name;
+        render();
+    };
+    reader.readAsText(input.files[0]);
+    input.value='';
+}
+
+// ══════════════════════════════════════════
+// SAMPLE CONTENT
+// ══════════════════════════════════════════
+function loadSample() {
+    content.text = `# আলো ও আলোর প্রকৃতি
+
+**আলো** হলো এক ধরনের তড়িৎচুম্বকীয় তরঙ্গ যা মানুষের চোখে দৃশ্যমান। আলোর তরঙ্গদৈর্ঘ্য প্রায় **৩৮০ থেকে ৭৪০ ন্যানোমিটার** পর্যন্ত।
+
+## আলোর বৈশিষ্ট্য
+
+আলোর কিছু গুরুত্বপূর্ণ বৈশিষ্ট্য আছে:
+
+- **গতি**: শূন্য মাধ্যমে আলোর বেগ প্রায় ৩×১০⁸ m/s
+- **প্রতিফলন**: আলো মসৃণ পৃষ্ঠ থেকে প্রতিফলিত হয়
+- **প্রতিসরণ**: এক মাধ্যম থেকে অন্য মাধ্যমে যাওয়ার সময় আলো বাঁকে
+- **বিচ্ছুরণ**: প্রিজমের মধ্য দিয়ে যাওয়ার সময় সাত রঙে ভাগ হয়
+
+## আলোর প্রতিফলনের নিয়ম
+
+> আপতন কোণ সর্বদা প্রতিফলন কোণের সমান।
+
+এই নিয়মটি সকল মসৃণ পৃষ্ঠের জন্য প্রযোজ্য।
+
+## বর্ণালী
+
+সাদা আলো সাতটি রঙ নিয়ে গঠিত:
+
+| রঙ | তরঙ্গদৈর্ঘ্য (nm) |
+|---|---|
+| বেগুনি | ৩৮০–৪৫০ |
+| নীল | ৪৫০–৪৯৫ |
+| সবুজ | ৪৯৫–৫৭০ |
+| হলুদ | ৫৭০–৫৯০ |
+| কমলা | ৫৯০–৬২০ |
+| লাল | ৬২০–৭৫০ |
+
+## উপসংহার
+
+আলো আমাদের দৈনন্দিন জীবনে অপরিহার্য। সূর্যের আলো ছাড়া পৃথিবীতে জীবন সম্ভব হতো না। আলোর বিভিন্ন বৈশিষ্ট্য ব্যবহার করে আমরা টেলিস্কোপ, ক্যামেরা, অপটিক্যাল ফাইবার সহ অসংখ্য প্রযুক্তি তৈরি করেছি।`;
+    content.textUrl='';
+    document.getElementById('chapter-title').textContent='আলো ও আলোর প্রকৃতি';
+    render();
+}
+
+// ══════════════════════════════════════════
+// THEME
+// ══════════════════════════════════════════
+function toggleTheme() {
+    document.documentElement.classList.toggle('dark');
+    localStorage.setItem('dpr_theme', document.documentElement.classList.contains('dark')?'dark':'light');
+    lucide.createIcons();
+}
+
+// ══════════════════════════════════════════
+// INIT
+// ══════════════════════════════════════════
+function init() {
+    // Theme
+    if(localStorage.getItem('dpr_theme')==='dark') document.documentElement.classList.add('dark');
+    // Font size
+    const fs=parseInt(localStorage.getItem('dpr_fontSize')||'100');
+    applyFontSize(fs);
+    // Split mode badge
+    const badge=document.getElementById('split-badge');
+    if(splitModeActive){badge.textContent='চালু';badge.className='px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300';}
+    // Icons
+    lucide.createIcons();
+    // Empty state
+    render();
+}
+
+window.addEventListener('load', init);
+</script>
+</body>
+</html>
